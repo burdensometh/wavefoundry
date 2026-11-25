@@ -1,0 +1,12 @@
+# Synthetic rack-A trigger and supply.
+WFT1 rack-a 600 100 124
+lane source
+run 4 0
+run 12 1
+run 4 x
+run 4 0
+lane trigger
+run 4 1
+run 4 0
+run 8 1
+run 8 0

@@ -1,0 +1,10 @@
+# Same synthetic rack trace as valve-rack.wft, reported as sparse events.
+WFEVT1 rack-a 600 100 124
+lane source 0
+lane trigger 1
+at 104 source 1
+at 104 trigger 0
+at 108 trigger 1
+at 116 source x
+at 116 trigger 0
+at 120 source 0

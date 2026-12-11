@@ -37,13 +37,13 @@ mkdir -p demo
 
 All ranges are half-open `START END` in absolute ticks. Result tables follow archive order unless an explicit lane order is provided. `fingerprint` sorts by lane name. For `bus`, the first data lane is the least significant bit. A zero in the known mask denotes an unobserved data lane.
 
-A query's `work` row counts the frames, frame bytes, selected lane bytes, bits and runs decoded, and logical ticks represented by those decoded runs. `ticks` is logical coverage, independent of how many loop iterations occurred. The default single-window read verifies each touched frame and fully decodes the selected lanes in it. Opening the directory does not verify the content of all frames.
+A query's `work` row counts the frames, frame bytes, selected lane bytes, bits and runs decoded, and logical ticks represented by those decoded runs. `ticks` is logical coverage, independent of how many loop iterations occurred. A single-window read verifies each touched lane payload and decodes only the runs that intersect the window: new archives store per-lane checkpoints every 64 runs, so a narrow read of a dense block decodes on the order of the window's runs rather than the whole block. `verify` still decodes every run of every block. Opening the directory does not verify the content of all frames.
 
 ## Captures and durability
 
 The run input grammar uses a header `WFT1 IDENTITY HZ START END`, a line `lane NAME` per lane, and `run LENGTH STATE` lines belonging to that lane. Each lane covers the capture. States are `0`, `1`, and `x`. The event grammar uses `WFEVT1` and the same header fields, then `lane NAME STATE` for initial values and sorted `at TICK LANE STATE` events. Multiple lanes can change at the same tick. Blank lines and comments beginning with `#` are accepted.
 
-`pack` and the derivation commands use a sibling temporary file for publication. Existing destinations require `--replace` on commands that accept it. `record` is an acquisition replay that writes frames directly to a new path. It accepts `--prefix N` to pause after N flushed frames, and `--flush-every N` to control periodic durability. `scan` can check that recording while it is unsealed. Normal random access requires a sealed archive.
+`pack` and the derivation commands use a sibling temporary file for publication. Existing destinations require `--replace` on commands that accept it. `record` is an acquisition replay that writes frames directly to a new path. It accepts `--prefix N` to pause after N flushed frames, and `--flush-every N` to control periodic durability. `scan` can check that recording while it is unsealed. Normal random access requires a sealed archive. New archives write `WFB2` frames with checkpoint tables; archives written with `WFB1` frames remain readable and queryable.
 
 Exit codes 2–6 distinguish invalid input, I/O failure, format or integrity error, limits, and conflicts. A valid unsealed prefix report exits 7. A completed comparison with differences exits 8.
 

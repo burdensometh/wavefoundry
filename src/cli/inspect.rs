@@ -46,8 +46,9 @@ pub(super) fn lanes(args: Arguments, output: &mut impl Write) -> Result<i32> {
     for info in audit::block_inventory(&mut archive, index)? {
         writeln!(
             output,
-            "encoded block={} span={} lane={} bytes={}..{} bits={} runs={} crc={:08x}",
+            "encoded block={} span={} lane={} bytes={}..{} checkpoints={}..{} bits={} runs={} crc={:08x}",
             info.block, info.span, info.lane, info.bytes.start, info.bytes.end,
+            info.checkpoints.start, info.checkpoints.end,
             info.bits, info.runs, info.checksum
         )?;
     }

@@ -4,7 +4,9 @@ use wavefoundry::bitstream;
 use wavefoundry::channel::{self, Span, State};
 use wavefoundry::encoder::{self, Header, PackOptions, Seal};
 use wavefoundry::index::{self, Archive};
-use wavefoundry::window::{self, CombineMode, GateOptions, LaneSelection, Strobe};
+use wavefoundry::window::{
+    self, CombineMode, GateOptions, LaneSelection, Strobe, WindowSweep,
+};
 
 fn sample() -> channel::Capture {
     channel::parse(BufReader::new(&include_bytes!("../fixtures/valve-rack.wft")[..])).unwrap()
@@ -153,4 +155,122 @@ fn workflow_checks_publish_and_reopen_paths() {
     .unwrap();
     assert!(matches!(audit::verify_prefix(unsealed).unwrap(), PrefixState::Prefix(_)));
     assert!(matches!(audit::verify_prefix(original).unwrap(), PrefixState::Sealed { frames: 3, .. }));
+}
+
+fn dense_capture(block_ticks: u64) -> channel::Capture {
+    // One lane flips on every tick; a second lane stays low. This stresses the
+    // per-block run tables and the narrow-window decode budget.
+    let span = Span::new(0, block_ticks * 3).unwrap();
+    let flips = (0..span.len())
+        .map(|tick| {
+            let state = if tick % 2 == 0 { State::Low } else { State::High };
+            channel::Run::new(Span::from_length(tick, 1).unwrap(), state)
+        })
+        .collect::<Vec<_>>();
+    let quiet = channel::Lane::single(span, State::Low);
+    let schema = channel::Schema::new(
+        "dense".into(),
+        channel::Clock::new(1_000).unwrap(),
+        vec!["flip".into(), "quiet".into()],
+    )
+    .unwrap();
+    channel::Capture::new(schema, span, vec![channel::Lane::new(flips).unwrap(), quiet]).unwrap()
+}
+
+#[test]
+fn narrow_window_decodes_a_bounded_number_of_runs() {
+    use wavefoundry::bitstream::CHECKPOINT_INTERVAL;
+    let capture = dense_capture(4096);
+    let mut bytes = Vec::new();
+    encoder::pack(
+        &mut bytes,
+        &capture,
+        PackOptions { block_ticks: 4096, seal: Seal::Complete },
+    )
+    .unwrap();
+    let mut archive = Archive::read(Cursor::new(bytes)).unwrap();
+    // A single 16-tick window in the middle of block 1. Without checkpoints
+    // this decodes 4096 stored runs for the flipping lane; with them it must
+    // stay within the intersected run span plus one checkpoint interval.
+    let span = Span::new(4096 + 2000, 4096 + 2016).unwrap();
+    let window = window::fetch(&mut archive, span, &LaneSelection::All).unwrap();
+    assert_eq!(window.capture.lanes()[0].state_at(4096 + 2000), Some(State::Low));
+    assert_eq!(window.capture.lanes()[0].state_at(4096 + 2001), Some(State::High));
+
+    let per_lane_budget = CHECKPOINT_INTERVAL + 16 + 2;
+    assert!(
+        window.work.runs <= u64::from(per_lane_budget) * 2,
+        "narrow window decoded {} runs, expected at most {}",
+        window.work.runs,
+        per_lane_budget * 2,
+    );
+    // The stated budget: a 16-tick read decodes at most 128 stored runs per
+    // selected lane per touched block, so at most 256 across two lanes.
+    assert!(window.work.runs <= 128 * 2);
+    assert!(window.work.frames == 1);
+
+    // A window that straddles a block seam touches two blocks. Each lane pays
+    // the same bounded cost per block, still within 128 runs per lane per block.
+    let seam = Span::new(4096 - 8, 4096 + 8).unwrap();
+    let across = window::fetch(&mut archive, seam, &LaneSelection::All).unwrap();
+    assert_eq!(across.work.frames, 2);
+    assert!(across.work.runs <= 128 * 2 * 2);
+    assert_eq!(across.capture.lanes()[0].state_at(4095), Some(State::High));
+    assert_eq!(across.capture.lanes()[0].state_at(4096), Some(State::Low));
+
+    // Full verification still walks every stored run of every block: 4096
+    // flipping runs per block plus one quiet run per block.
+    let verified = audit::integrity(&mut archive).unwrap();
+    assert_eq!(verified.work.runs, 4096 * 3 + 3);
+}
+
+#[test]
+fn dense_checkpoints_keep_seams_and_silences_exact() {
+    let capture = dense_capture(70);
+    let mut bytes = Vec::new();
+    encoder::pack(
+        &mut bytes,
+        &capture,
+        PackOptions { block_ticks: 70, seal: Seal::Complete },
+    )
+    .unwrap();
+    let mut archive = Archive::read(Cursor::new(bytes)).unwrap();
+    // Straddle the 70-tick block seam and assert physical run continuity.
+    let span = Span::new(65, 76).unwrap();
+    let a = window::fetch(&mut archive, span, &LaneSelection::All).unwrap();
+    let b = sample_slice(&capture, span);
+    assert_eq!(a.capture, b);
+    // A silent run spanning several blocks is regrouped into one logical run.
+    let span = Span::new(1, 209).unwrap();
+    let quiet = window::fetch(&mut archive, span, &LaneSelection::Names(vec!["quiet".into()]))
+        .unwrap();
+    assert_eq!(quiet.capture.lanes()[0].runs().len(), 1);
+    assert_eq!(quiet.work.frames, 3);
+}
+
+fn sample_slice(capture: &channel::Capture, span: Span) -> channel::Capture {
+    let selected: Vec<usize> = (0..capture.schema().names().len()).collect();
+    capture.slice(span, &selected).unwrap()
+}
+
+#[test]
+fn legacy_wfb1_archives_still_decode() {
+    let legacy = include_bytes!("../fixtures/legacy-rack-wfb1.archive");
+    let mut old = Archive::read(Cursor::new(&legacy[..])).unwrap();
+    let fresh = archive(5);
+    let mut new = Archive::read(Cursor::new(fresh)).unwrap();
+    let span = sample().span();
+    let left = window::fetch(&mut old, span, &LaneSelection::All).unwrap();
+    let right = window::fetch(&mut new, span, &LaneSelection::All).unwrap();
+    assert_eq!(left.capture, right.capture);
+    assert_eq!(left.capture, sample());
+    // Narrow windows still work on the legacy layout, by reconstructing the
+    // checkpoint table from the payload.
+    let narrow = Span::new(103, 109).unwrap();
+    assert_eq!(
+        window::fetch(&mut old, narrow, &LaneSelection::All).unwrap().capture,
+        sample_slice(&sample(), narrow)
+    );
+    let strict = audit::compare(&mut old, &mut new, span, &LaneSelection::All).unwrap();
+    assert!(strict.first.is_none());
 }

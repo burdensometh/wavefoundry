@@ -1,6 +1,7 @@
 use super::LaneSelection;
+use crate::bitstream::Checkpoint;
 use crate::channel::{Lane, Span, State};
-use crate::encoder::Frame;
+use crate::encoder::FrameLane;
 use crate::index::{Archive, ReadWork};
 use crate::{Error, Result};
 use std::io::{Read, Seek};
@@ -55,19 +56,56 @@ impl<'a, R: Read + Seek> WindowSweep<'a, R> {
         self.work
     }
 
-    fn decode(&mut self, frame: Frame) -> Result<DecodedBlock> {
-        let span = frame
-            .span()
+    /// Finds the checkpoints that bracket `wanted` (a sub-span of the frame).
+    /// Returns the stored-run index at or before the first intersecting run and
+    /// the number of stored runs through the last intersecting one.
+    fn bounds(
+        meta: &FrameLane,
+        table: &[Checkpoint],
+        wanted: Span,
+    ) -> Result<(u32, u32)> {
+        let first = table
+            .iter()
+            .rev()
+            .find(|checkpoint| checkpoint.tick <= wanted.start())
+            .map_or(0, |checkpoint| checkpoint.run);
+        // The stored run that ends a checkpoint tick also covers it; keep at
+        // least one run so a boundary-only window still decodes its state.
+        let count = table
+            .iter()
+            .find(|checkpoint| checkpoint.tick >= wanted.end())
+            .map_or(meta.run_count, |checkpoint| checkpoint.run.max(first + 1))
+            .saturating_sub(first);
+        Ok((first, count.min(meta.run_count.saturating_sub(first))))
+    }
+
+    /// Decodes the selected lanes of a frame but only the stored runs that
+    /// intersect the clipped request. The per-lane work is bounded by the
+    /// checkpoint interval plus the intersected runs, not the whole block.
+    pub fn read_part(&mut self, number: u32) -> Result<DecodedBlock> {
+        let frame = self.archive.read_frame(number)?;
+        self.work.add_frame(frame.byte_len());
+        let physical = frame.span();
+        let span = physical
             .intersection(self.request)
             .ok_or_else(|| Error::format("directory produced a frame outside the request"))?;
-        self.work.add_frame(frame.byte_len());
         let mut lanes = Vec::with_capacity(self.lanes.len());
         for &lane in &self.lanes {
-            let data = frame.decode_lane(lane)?;
-            self.work.add_lane(data.bits_used, data.runs_used, frame.span().len());
+            let meta = frame
+                .lanes()
+                .get(lane)
+                .ok_or_else(|| Error::invalid("lane index outside frame"))?;
+            let table = frame.checkpoints(lane)?;
+            let (first, count) = Self::bounds(meta, &table, span)?;
+            let data = frame.decode_lane_range_with(lane, &table, first, Some(count))?;
+            let covered = match (data.lane.runs().first(), data.lane.runs().last()) {
+                (Some(first_run), Some(last_run)) => last_run.span.end() - first_run.span.start(),
+                _ => 0,
+            };
+            self.work.add_lane(data.bits_used, data.runs_used, covered);
             lanes.push(data.lane.slice(span)?);
         }
-        Ok(DecodedBlock { number: frame.number(), physical_span: frame.span(), span, lanes })
+        Ok(DecodedBlock { number, physical_span: physical, span, lanes })
     }
 }
 
@@ -79,7 +117,7 @@ impl<R: Read + Seek> Iterator for WindowSweep<'_, R> {
             return None;
         }
         let next = self.cursor.next()?;
-        let result = self.archive.read_frame(next).and_then(|frame| self.decode(frame));
+        let result = self.read_part(next);
         if result.is_err() {
             self.failed = true;
         }

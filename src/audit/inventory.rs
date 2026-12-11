@@ -10,6 +10,7 @@ pub struct LaneInventory {
     pub span: Span,
     pub lane: String,
     pub bytes: Range<u64>,
+    pub checkpoints: Range<u64>,
     pub bits: u32,
     pub runs: u32,
     pub checksum: u32,
@@ -26,11 +27,13 @@ pub fn block_inventory<R: Read + Seek>(
 
     for (name, meta) in names.iter().zip(frame.lanes()) {
         let range = meta.range();
+        let table = meta.checkpoint_range();
         inventory.push(LaneInventory {
             block,
             span: frame.span(),
             lane: name.clone(),
             bytes: entry.offset() + range.start as u64..entry.offset() + range.end as u64,
+            checkpoints: entry.offset() + table.start as u64..entry.offset() + table.end as u64,
             bits: meta.bit_len,
             runs: meta.run_count,
             checksum: meta.checksum,

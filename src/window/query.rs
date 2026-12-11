@@ -1,6 +1,7 @@
+use super::WindowSweep;
 use crate::channel::{Capture, Lane, Schema, Span};
 use crate::index::{Archive, ReadWork};
-use crate::{Error, Result};
+use crate::Result;
 use std::collections::HashSet;
 use std::io::{Read, Seek};
 
@@ -18,7 +19,7 @@ impl LaneSelection {
             Self::Names(names) => names,
         };
         if names.is_empty() {
-            return Err(Error::invalid("at least one lane must be selected"));
+            return Err(crate::Error::invalid("at least one lane must be selected"));
         }
 
         let mut existing = HashSet::with_capacity(names.len());
@@ -26,7 +27,7 @@ impl LaneSelection {
         for name in names {
             let index = schema.lane(name)?;
             if !existing.insert(index) {
-                return Err(Error::invalid(format!("lane {name} is selected twice")));
+                return Err(crate::Error::invalid(format!("lane {name} is selected twice")));
             }
             selected.push(index);
         }
@@ -40,6 +41,9 @@ pub struct Window {
     pub work: ReadWork,
 }
 
+/// Reads a window by decoding only the stored runs that intersect it. For a
+/// sealed WFB2 archive that means each touched lane opens at a checkpoint
+/// inside the block, so a narrow request no longer decodes the whole block.
 pub fn fetch<R: Read + Seek>(
     archive: &mut Archive<R>,
     span: Span,
@@ -47,24 +51,15 @@ pub fn fetch<R: Read + Seek>(
 ) -> Result<Window> {
     let selected = selection.choose(archive.header().schema())?;
     let schema = archive.header().schema().selected(&selected)?;
-    let mut lanes = vec![Lane::empty(); selected.len()];
-    let mut work = ReadWork::default();
+    let mut lanes: Vec<Lane> = vec![Lane::empty(); selected.len()];
+    let mut sweep = WindowSweep::open(archive, span, selection)?;
 
-    for number in archive.route(span)? {
-        let frame = archive.read_frame(number)?;
-        let wanted = frame
-            .span()
-            .intersection(span)
-            .ok_or_else(|| Error::format("directory returned a nonintersecting frame"))?;
-
-        work.add_frame(frame.byte_len());
-        let decoded = frame.decode_selected(&selected)?;
-        for (destination, (_, source)) in lanes.iter_mut().zip(decoded.lanes) {
-            work.add_lane(source.bits_used, source.runs_used, frame.span().len());
-            let slice = source.lane.slice(wanted)?;
-            destination.extend(slice.runs().iter().copied())?;
+    for block in sweep.by_ref() {
+        let block = block?;
+        for (destination, source) in lanes.iter_mut().zip(block.lanes) {
+            destination.extend(source.runs().iter().copied())?;
         }
     }
 
-    Ok(Window { capture: Capture::new(schema, span, lanes)?, work })
+    Ok(Window { capture: Capture::new(schema, span, lanes)?, work: sweep.work() })
 }

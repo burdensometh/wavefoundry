@@ -52,6 +52,10 @@ impl BitWriter {
         self.word(value, width)
     }
 
+    pub fn position(&self) -> u32 {
+        self.bits
+    }
+
     pub fn finish(self) -> PackedBits {
         PackedBits { bytes: self.bytes, bits: self.bits }
     }
@@ -112,6 +116,19 @@ impl<'a> BitReader<'a> {
 
     pub fn consumed(&self) -> u32 {
         self.used
+    }
+
+    pub fn position(&self) -> u32 {
+        self.used
+    }
+
+    /// Advances to an absolute bit position inside the window without reading.
+    pub fn skip(&mut self, position: u32) -> Result<()> {
+        if position > self.bits || position < self.used {
+            return Err(Error::format("bit skip is outside the remaining window"));
+        }
+        self.used = position;
+        Ok(())
     }
 
     pub fn remaining(&self) -> u32 {

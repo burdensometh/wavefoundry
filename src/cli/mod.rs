@@ -1,6 +1,7 @@
 mod analytics;
 mod args;
 mod capture;
+mod handoff;
 mod inspect;
 mod operations;
 mod query;
@@ -20,6 +21,9 @@ const HELP: &str = "WaveFoundry pulse archive
   lanes ARCHIVE BLOCK
   verify ARCHIVE
   scan ARCHIVE
+  prefix ARCHIVE [START END] [--lanes A,B]
+  handoff ORIGINAL [OUTPUT] [--replace]
+  recover ARCHIVE [START END] [--lanes A,B] | ARCHIVE OUTPUT [--replace]
   window ARCHIVE START END [--lanes A,B]
   edges ARCHIVE START END [--lanes A,B]
   weave ARCHIVE START END [--lanes A,B]
@@ -67,6 +71,18 @@ fn dispatch(args: Arguments, output: &mut impl Write) -> Result<i32> {
         "lanes" => inspect::lanes(args, output),
         "verify" => inspect::verify(args, output),
         "scan" => inspect::scan(args, output),
+        "prefix" | "ranges" | "range" => handoff::prefix(args, output),
+        "recover" => handoff::recover(args, output),
+        "handoff"
+        | "seal-prefix"
+        | "prefix-seal"
+        | "finalize"
+        | "deliver"
+        | "seal"
+        | "rescue"
+        | "repair"
+        | "restore"
+        | "salvage" => handoff::deliver(args, output),
         "compare" => inspect::compare(args, output),
         "window" | "edges" | "weave" | "pulses" => query::window(args, output),
         "state" => query::state(args, output),

@@ -5,8 +5,17 @@ pub mod bitstream;
 pub mod channel;
 pub mod cli;
 pub mod encoder;
+pub mod handoff;
 pub mod index;
+pub mod recovery;
 pub mod window;
+
+pub use handoff::{
+    fetch_prefix, fetch_prefix_inventory, handoff_archive, inventory_of, recover, seal_prefix,
+};
+pub use index::{
+    scan_inventory, scan_prefix, PrefixInventory, PrefixIssue, PrefixReport, VerifiedBlock,
+};
 
 use std::fmt;
 use std::io;

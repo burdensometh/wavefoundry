@@ -58,6 +58,10 @@ impl Arguments {
         &self.command
     }
 
+    pub(super) fn positional_count(&self) -> usize {
+        self.positional.len()
+    }
+
     pub(super) fn expect(&self, count: usize, allowed: &[&str]) -> Result<()> {
         if self.positional.len() != count {
             return Err(Error::Usage(format!(

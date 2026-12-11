@@ -17,6 +17,7 @@ pub use episodes::{episodes, Episode, EpisodeQuality, EpisodeReport};
 pub use gate::{gate, CombineMode, GateOptions, GateReport};
 pub use latency::{latency, Exchange, LatencyReport, Outcome};
 pub use query::{fetch, LaneSelection, Window};
+pub use crate::handoff::fetch_prefix;
 pub use stability::{stability, Region, Stability, StabilityReport};
 pub use weave::{weave, Weave};
 pub use activity::{activity, Activity, ActivityBucket, ActivityReport, MAX_BUCKETS};

@@ -143,6 +143,11 @@ impl Frame {
         self.bytes.len()
     }
 
+    /// The exact encoded frame bytes as read from the original recording.
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
     fn lane_payload(&self, lane: usize) -> Result<(&FrameLane, &[u8])> {
         let meta = self.lanes.get(lane).ok_or_else(|| Error::invalid("lane index outside frame"))?;
         let bytes = &self.bytes[meta.bytes.clone()];

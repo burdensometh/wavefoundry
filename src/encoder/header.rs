@@ -61,7 +61,7 @@ impl Header {
         Some(((tick - self.span.start()) / self.block_ticks) as u32)
     }
 
-    pub(super) fn encode(&self) -> Result<Vec<u8>> {
+    pub(crate) fn encode(&self) -> Result<Vec<u8>> {
         let mut bytes = MARK.to_vec();
         append_u32(&mut bytes, 0);
         append_u64(&mut bytes, self.span.start());

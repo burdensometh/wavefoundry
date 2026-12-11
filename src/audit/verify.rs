@@ -1,6 +1,6 @@
 use crate::channel::{coverage, Coverage, Span};
 use crate::index::{scan_prefix, Archive, PrefixReport, ReadWork};
-use crate::Result;
+use crate::{Error, Result};
 use std::fs::File;
 use std::io::{BufReader, Read, Seek};
 use std::path::Path;
@@ -26,7 +26,13 @@ pub fn integrity<R: Read + Seek>(archive: &mut Archive<R>) -> Result<IntegrityRe
         let frame = archive.read_frame(block)?;
         work.add_frame(frame.byte_len());
         for (lane, summary) in counts.iter_mut().enumerate() {
-            let data = frame.decode_lane(lane)?;
+            let name = names[lane].as_str();
+            let data = frame.decode_lane(lane).map_err(|error| match error {
+                Error::Format(message) => {
+                    Error::Format(format!("block {block} lane {lane} ({name}): {message}"))
+                }
+                other => other,
+            })?;
             work.add_lane(data.bits_used, data.runs_used, frame.span().len());
 
             let this = coverage(&data.lane);
@@ -40,6 +46,10 @@ pub fn integrity<R: Read + Seek>(archive: &mut Archive<R>) -> Result<IntegrityRe
             }
             previous[lane] = runs.last().map(|run| run.state);
         }
+        // Every lane payload has its own CRC and was fully decoded above;
+        // this closes the remaining frame-wide seal over the header, lane
+        // table, and payload bytes.
+        frame.check_frame_checksum()?;
     }
 
     Ok(IntegrityReport {

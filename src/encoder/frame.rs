@@ -1,5 +1,7 @@
 use super::Header;
-use crate::bitstream::wire::{append_crc, append_u32, append_u64, checked_payload, Wire};
+use crate::bitstream::wire::{
+    append_crc, append_u32, append_u64, checked_payload, split_checksum, Wire,
+};
 use crate::bitstream::{crc32, decode, encode, DecodedLane, RunCursor};
 use crate::channel::{Capture, Span};
 use crate::{Error, Result};
@@ -81,8 +83,17 @@ pub(super) fn write_frame(header: &Header, capture: &Capture, number: u32) -> Re
 }
 
 impl Frame {
+    /// Parses the frame structure: marker, declared size, block identity,
+    /// endpoint range, and the per-lane table and payload windows.
+    ///
+    /// The closing frame CRC is deliberately *not* enforced here. A damaged
+    /// payload of one lane invalidates the frame-wide CRC while every other
+    /// lane may still be intact; callers that only read selected lanes rely on
+    /// [`Frame::decode_lane`] to authenticate each selected payload with its
+    /// own CRC and exact bitstream decode. Whole-frame trust is enforced by
+    /// [`Frame::check_frame_checksum`] and [`Frame::verify`].
     pub fn parse(bytes: Vec<u8>, expected: u32, header: &Header) -> Result<Self> {
-        let payload = checked_payload(&bytes, &format!("frame {expected}"))?;
+        let (payload, _frame_crc) = split_checksum(&bytes, &format!("frame {expected}"))?;
         let mut wire = Wire::new(payload);
         wire.expect(FRAME_MARK, "frame")?;
         let length = wire.u32()? as usize;
@@ -147,7 +158,10 @@ impl Frame {
         let meta = self.lanes.get(lane).ok_or_else(|| Error::invalid("lane index outside frame"))?;
         let bytes = &self.bytes[meta.bytes.clone()];
         if crc32(bytes) != meta.checksum {
-            return Err(Error::format(format!("frame {} lane {lane} checksum mismatch", self.number)));
+            return Err(Error::format(format!(
+                "frame {} lane {lane} payload checksum mismatch",
+                self.number
+            )));
         }
         Ok((meta, bytes))
     }
@@ -160,7 +174,10 @@ impl Frame {
     pub fn decode_lane(&self, lane: usize) -> Result<DecodedLane> {
         let (meta, bytes) = self.lane_payload(lane)?;
         decode(bytes, meta.bit_len, meta.run_count, self.span).map_err(|error| {
-            Error::format(format!("frame {} lane {lane}: {error}", self.number))
+            Error::format(format!(
+                "frame {} lane {lane} bitstream failed: {error}",
+                self.number
+            ))
         })
     }
 
@@ -175,7 +192,17 @@ impl Frame {
         Ok(DecodedFrame { lanes: decoded, payload_bytes })
     }
 
+    /// Verifies the frame-wide CRC over every structural field, the lane
+    /// table, and all payloads except the closing CRC itself.
+    pub fn check_frame_checksum(&self) -> Result<()> {
+        checked_payload(&self.bytes, &format!("frame {}", self.number))?;
+        Ok(())
+    }
+
+    /// Strict whole-frame verification: the frame CRC, every lane payload CRC,
+    /// and every bitstream decoded through its final run.
     pub fn verify(&self) -> Result<()> {
+        self.check_frame_checksum()?;
         for lane in 0..self.lanes.len() {
             let mut cursor = self.cursor(lane)?;
             while cursor.next_run()?.is_some() {}

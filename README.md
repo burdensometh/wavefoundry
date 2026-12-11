@@ -37,7 +37,11 @@ mkdir -p demo
 
 All ranges are half-open `START END` in absolute ticks. Result tables follow archive order unless an explicit lane order is provided. `fingerprint` sorts by lane name. For `bus`, the first data lane is the least significant bit. A zero in the known mask denotes an unobserved data lane.
 
-A query's `work` row counts the frames, frame bytes, selected lane bytes, bits and runs decoded, and logical ticks represented by those decoded runs. `ticks` is logical coverage, independent of how many loop iterations occurred. The default single-window read verifies each touched frame and fully decodes the selected lanes in it. Opening the directory does not verify the content of all frames.
+A query's `work` row counts the frames, frame bytes, selected lane bytes, bits and runs decoded, and logical ticks represented by those decoded runs. `ticks` is logical coverage, independent of how many loop iterations occurred. A window read confirms each touched block's WFB1 identity and endpoint range against the directory and header grid, then verifies and fully decodes every selected lane through its final run. Opening the directory does not verify the content of all frames.
+
+## Corruption isolation
+
+Each lane payload carries its own CRC in the block lane table, in addition to the block-wide frame CRC. A selective query trusts exactly three facts for every block it touches: the block identity, its time range, and the integrity of each selected lane. A damaged payload in one lane therefore does not block queries that select only healthy lanes over the same period; the healthy waveforms are returned with their original timestamps. If a selected lane fails its payload CRC or bitstream check in any routed block, the entire window is rejected with an integrity error (exit code 4) — a partial window is never returned as a complete result, including by `window`, `edges`, `weave`, `pulses`, `state`, `clip`, and the analytics commands. `verify` is the strict whole-archive audit: it checks the directory, the frame CRC, every lane CRC, and every bitstream, and reports the block and lane (index and name) of the first damage it finds on any lane. `scan` likewise stops the validated prefix at the first invalid frame.
 
 ## Captures and durability
 

@@ -40,6 +40,17 @@ pub struct Window {
     pub work: ReadWork,
 }
 
+/// Reads the lanes named by `selection` over `span` and reassembles their
+/// clipped runs into one complete [`Capture`].
+///
+/// Trust boundary: every routed block must have a confirmed WFB1 identity and
+/// endpoint range (checked against the directory entry and the header grid),
+/// and every *selected* lane payload must pass its own CRC and exact bitstream
+/// decode. The frame-wide CRC is not required for a selective read: a damaged
+/// payload in an unselected lane therefore does not affect the returned traces.
+/// If any selected lane fails verification in any routed block, this returns an
+/// error and no [`Window`] is produced — the whole window is rejected rather
+/// than returning a partial result.
 pub fn fetch<R: Read + Seek>(
     archive: &mut Archive<R>,
     span: Span,

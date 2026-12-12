@@ -23,7 +23,11 @@ const HELP: &str = "WaveFoundry pulse archive
   window ARCHIVE START END [--lanes A,B]
   edges ARCHIVE START END [--lanes A,B]
   weave ARCHIVE START END [--lanes A,B]
-  pulses ARCHIVE START END [--lanes A,B] [--minimum N]
+  pulses ARCHIVE START END [--lanes A,B] [--minimum N] [--outside N]
+  pulse|trigger ARCHIVE START END [--lanes A,B] [--minimum N] [--outside N]
+    Pulse attribution uses the rising edge inside START END; full spans use
+    the real rise/fall ticks. --outside N verifies at most N ticks past END;
+    unclosed pulses are marked open and a budget stop is reported as pulse_limit.
   state ARCHIVE TICK [--lanes A,B]
   record SOURCE START END OUTPUT [--lanes A,B] [--block N] [--prefix N] [--flush-every N]
   coincidence ARCHIVE START END THRESHOLD [--lanes A,B]
@@ -68,7 +72,10 @@ fn dispatch(args: Arguments, output: &mut impl Write) -> Result<i32> {
         "verify" => inspect::verify(args, output),
         "scan" => inspect::scan(args, output),
         "compare" => inspect::compare(args, output),
-        "window" | "edges" | "weave" | "pulses" => query::window(args, output),
+        "window" | "edges" | "weave" | "pulses" | "pulse" | "pulse-window" | "pulses-window"
+        | "pulse-scan" | "pulse-reconstruct" | "pulse-recovery" | "reconstruct-pulses"
+        | "reconstruct" | "recover-pulses" | "recover-pulse" | "find-pulses" | "scan-pulses"
+        | "trigger" | "trigger-pulses" => query::window(args, output),
         "state" => query::state(args, output),
         "record" => operations::record(args, output),
         "coincidence" => operations::coincidence(args, output),

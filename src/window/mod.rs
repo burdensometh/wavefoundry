@@ -6,6 +6,7 @@ mod edges;
 mod episodes;
 mod gate;
 mod latency;
+mod pulse;
 mod query;
 mod stability;
 mod weave;
@@ -16,6 +17,10 @@ pub use edges::{edges, high_fragments, Edge, PulseFragment};
 pub use episodes::{episodes, Episode, EpisodeQuality, EpisodeReport};
 pub use gate::{gate, CombineMode, GateOptions, GateReport};
 pub use latency::{latency, Exchange, LatencyReport, Outcome};
+pub use pulse::{
+    analyze_capture, find_pulses, pulses, pulses_for_lane, recover_pulses, reconstruct_pulses,
+    Pulse, PulseQuery, PulseReport, PulseStatus,
+};
 pub use query::{fetch, LaneSelection, Window};
 pub use stability::{stability, Region, Stability, StabilityReport};
 pub use weave::{weave, Weave};

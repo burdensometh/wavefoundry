@@ -8,6 +8,11 @@ pub mod encoder;
 pub mod index;
 pub mod window;
 
+pub use window::{
+    analyze_capture, find_pulses, pulses, pulses_for_lane, recover_pulses, reconstruct_pulses,
+    Pulse, PulseQuery, PulseReport, PulseStatus,
+};
+
 use std::fmt;
 use std::io;
 

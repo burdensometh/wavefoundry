@@ -28,7 +28,7 @@ mkdir -p demo
 ```
 
 - `inspect`, `blocks`, and `lanes` locate a capture, block, or independently encoded lane payload. `lanes` includes the actual byte range and encoded bit count.
-- `window` reports both selected lanes and clipped logical runs. `state` queries a single tick. `edges` reports changes between samples inside the requested window. `weave` returns intervals with a constant combined state. `pulses` reports high fragments observed inside a window. `episodes` gives the evidence available at either observed boundary.
+- `window` reports both selected lanes and clipped logical runs. `state` queries a single tick. `edges` reports changes between samples inside the requested window. `weave` returns intervals with a constant combined state. `pulses` finds trigger pulses by their rising edge and reconstructs the full pulse from the real rise/fall positions, optionally verifying a bounded number of ticks outside the window. `episodes` gives the evidence available at either observed boundary.
 - `activity` counts coverage and observed transitions per bucket. `stability` classifies a newly opened window with a configurable settling time. `bus` reads data lanes after simultaneous transitions at the strobe tick. `latency` matches each known response rise to the earliest pending request and distinguishes timeout, masking, and query end.
 - `coincidence` reports intervals in which a threshold of selected lanes is high, could be high due to masking, or cannot be reached. `gate` writes a derived lane using a Boolean combination and minimum observed high duration.
 - `clip` writes selected traces at their original timestamps. `append` combines adjacent captures with matching schemas. `join` combines same-clock, same-span captures with separate lane names. `shift` and `retime` write at a new origin or a new rate, respectively. Retime requires every boundary to be representable at the requested rate and takes clock zero as the shared origin.
@@ -38,6 +38,22 @@ mkdir -p demo
 All ranges are half-open `START END` in absolute ticks. Result tables follow archive order unless an explicit lane order is provided. `fingerprint` sorts by lane name. For `bus`, the first data lane is the least significant bit. A zero in the known mask denotes an unobserved data lane.
 
 A query's `work` row counts the frames, frame bytes, selected lane bytes, bits and runs decoded, and logical ticks represented by those decoded runs. `ticks` is logical coverage, independent of how many loop iterations occurred. The default single-window read verifies each touched frame and fully decodes the selected lanes in it. Opening the directory does not verify the content of all frames.
+
+### Narrow-window pulse reconstruction
+
+A narrow trigger window often catches only one high fragment of a pulse. `pulses` therefore attributes a pulse to `START END` only when its **rising edge** (the start of the maximal High run) lies inside the half-open window; a high tail whose rise is before `START` is not reported. The command then reads beyond the window to locate the actual falling edge, so `span` and `length` describe the complete pulse (`rise..fall`), not the clipped fragment.
+
+Each reported line keeps the historical prefix and adds the reconstruction evidence:
+
+```sh
+"$wf" pulses demo/rack.wfv 106 110 --lanes trigger
+# pulse lane=trigger span=108..116 length=8 rise=108 fall=116 status=closed closure=closed closed=true reason=- quality=complete
+# pulse_summary window=106..110 verified=106..124 outside=- pulses=1 closed=1 unconfirmed=0 limited=0
+```
+
+If High is followed by masking before a Low run is seen, or the capture ends while the pulse is still high, the pulse is printed with `status=unconfirmed closure=open` and `reason=masked` or `reason=capture-end` (the matching `quality` is `masked-boundary` or `capture-boundary`); `fall=-` because closure is not confirmed.
+
+`--outside N` (aliases `--lookahead`, `--extend`, `--outside-limit`, `--limit`, and similar) limits verification to at most `N` ticks past `END`; without it the command verifies through the capture end. When the budget stops before closure, the pulse gets `reason=outside-limit`, and an explicit `pulse_limit window=.. outside=N verified_end=.. capture_end=.. limited=K` line states that the cap was reached. The trailing `pulse_summary` always reports counts and the `limited` total. `--minimum N` filters on the observed high duration and must be positive. The library entry points are `wavefoundry::window::pulses` with `PulseQuery { minimum, outside }`, `reconstruct_pulses` for an in-memory capture, and the `PulseReport`/`Pulse`/`PulseStatus` types.
 
 ## Captures and durability
 

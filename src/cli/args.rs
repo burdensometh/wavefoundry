@@ -41,7 +41,12 @@ impl Arguments {
 
             let value = match option {
                 "replace" => None,
-                "lanes" | "block" | "prefix" | "minimum" | "from" | "limit" | "flush-every" => Some(
+                "lanes" | "block" | "prefix" | "minimum" | "from" | "limit" | "flush-every"
+                | "outside" | "outside-limit" | "outside-ticks" | "max-outside" | "extend"
+                | "extension" | "extra" | "extra-ticks" | "lookahead" | "look-beyond"
+                | "ahead" | "forward" | "beyond" | "search" | "search-limit" | "verify"
+                | "verify-limit" | "verify-ticks" | "check" | "check-ticks" | "budget"
+                | "reach" => Some(
                     args.next().ok_or_else(|| Error::Usage(format!("--{option} requires a value")))?,
                 ),
                 _ => return Err(Error::Usage(format!("unknown option --{option}"))),

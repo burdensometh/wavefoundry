@@ -91,11 +91,18 @@ pub(super) fn scan(args: Arguments, output: &mut impl Write) -> Result<i32> {
 }
 
 pub(super) fn compare(args: Arguments, output: &mut impl Write) -> Result<i32> {
-    args.expect(4, &["lanes"])?;
+    args.expect(4, &["lanes", "first"])?;
     let mut left = Archive::open(args.path(0))?;
     let mut right = Archive::open(args.path(1))?;
     let span = args.span(2)?;
-    let result = audit::compare(&mut left, &mut right, span, &args.lane_selection()?)?;
+    let selection = args.lane_selection()?;
+    if args.flag("first") {
+        // Bounded earliest-difference scan: stops at the first confirmed
+        // mismatch instead of decoding the whole window.
+        let report = audit::first_difference(&mut left, &mut right, span, &selection)?;
+        return super::firstdiff::render(&report, output);
+    }
+    let result = audit::compare(&mut left, &mut right, span, &selection)?;
     writeln!(output, "compare span={}", result.span)?;
     for lane in &result.lanes {
         writeln!(

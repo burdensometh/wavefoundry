@@ -55,6 +55,12 @@ impl<'a, R: Read + Seek> WindowSweep<'a, R> {
         self.work
     }
 
+    /// Number of the routed frame the next [`Iterator::next`] call will read,
+    /// without consuming the cursor or touching the archive.
+    pub fn peek_number(&self) -> Option<u32> {
+        self.cursor.clone().next()
+    }
+
     fn decode(&mut self, frame: Frame) -> Result<DecodedBlock> {
         let span = frame
             .span()

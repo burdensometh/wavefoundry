@@ -14,6 +14,7 @@ printf 'Demo output: %s\n' "$directory"
 "$wf" verify "$directory/rack.wfv"
 "$wf" profile "$directory/events.wfv"
 "$wf" compare "$directory/rack.wfv" "$directory/events.wfv" 100 124
+"$wf" firstdiff "$directory/rack.wfv" "$directory/events.wfv" 100 124
 "$wf" window "$directory/rack.wfv" 103 118 --lanes trigger,source
 "$wf" clip "$directory/rack.wfv" 104 120 "$directory/clip.wfv" --block 3 --lanes source
 "$wf" inspect "$directory/clip.wfv"

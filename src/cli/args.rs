@@ -40,7 +40,7 @@ impl Arguments {
             };
 
             let value = match option {
-                "replace" => None,
+                "replace" | "first" => None,
                 "lanes" | "block" | "prefix" | "minimum" | "from" | "limit" | "flush-every" => Some(
                     args.next().ok_or_else(|| Error::Usage(format!("--{option} requires a value")))?,
                 ),

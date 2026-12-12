@@ -1,6 +1,7 @@
 mod analytics;
 mod args;
 mod capture;
+mod firstdiff;
 mod inspect;
 mod operations;
 mod query;
@@ -38,7 +39,8 @@ const HELP: &str = "WaveFoundry pulse archive
   episodes ARCHIVE START END LANE [--minimum N]
   gate ARCHIVE START END all|any|odd DWELL OUTPUT_LANE OUTPUT [--lanes A,B] [--block N]
   profile ARCHIVE
-  compare LEFT RIGHT START END [--lanes A,B]
+  compare LEFT RIGHT START END [--lanes A,B] [--first]
+  firstdiff LEFT RIGHT START END [--lanes A,B]
   clip ARCHIVE START END OUTPUT [--lanes A,B] [--block N]
   repack ARCHIVE OUTPUT [--block N] [--replace]
   append LEFT RIGHT OUTPUT [--block N]
@@ -68,6 +70,7 @@ fn dispatch(args: Arguments, output: &mut impl Write) -> Result<i32> {
         "verify" => inspect::verify(args, output),
         "scan" => inspect::scan(args, output),
         "compare" => inspect::compare(args, output),
+        "firstdiff" | "first-diff" | "first" => firstdiff::firstdiff(args, output),
         "window" | "edges" | "weave" | "pulses" => query::window(args, output),
         "state" => query::state(args, output),
         "record" => operations::record(args, output),

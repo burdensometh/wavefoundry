@@ -1,0 +1,7 @@
+# An odd-phase slit sensor with four observed states.
+WFT1 phase-study 600 101 109
+lane slit
+run 2 0
+run 2 1
+run 2 x
+run 2 0
